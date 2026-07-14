@@ -1,0 +1,32 @@
+name: CI
+
+on: push
+
+jobs:
+  import-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Syntax check all src/ modules
+        run: python -m py_compile src/*.py
+
+      - name: Import check all src/ modules
+        run: |
+          python -c "
+          import src.data
+          import src.cointegration
+          import src.signals
+          import src.backtest
+          import src.metrics
+          import src.pipeline
+          print('All src modules imported successfully')
+          "
