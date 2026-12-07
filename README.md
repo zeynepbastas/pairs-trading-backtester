@@ -1,33 +1,44 @@
 # Statistical Arbitrage / Pairs Trading Backtester
 
-A from-scratch pairs trading research pipeline: universe screening → cointegration
-testing → mean-reversion signal generation → vectorized backtest with realistic
-transaction costs → walk-forward validation → research writeup.
+A pairs trading research pipeline: universe screening → cointegration testing →
+mean-reversion signal generation → vectorized backtest with transaction costs →
+walk-forward validation.
 
-This is built to be a portfolio piece for quant research / quant trading recruiting,
-not a toy. Every stage is written to be defensible in an interview: you should be
-able to explain *why* each design choice was made, not just that it "works."
+## How it works
+
+1. **Data** (`src/data.py`): downloads daily adjusted close prices with yfinance for a
+   sector universe (`banks`, `airlines`, `energy`, `retail`) and caches them in `data/`.
+2. **Pair screening** (`src/cointegration.py`): tests every pair in the universe with
+   Engle-Granger, keeps pairs with a finite, short enough half-life, and confirms them
+   with a Johansen trace test.
+3. **Signals** (`src/signals.py`): computes a rolling z-score of the spread. Enters when
+   |z| crosses the entry threshold, exits when it reverts toward the mean, and stops out
+   when |z| gets large enough to suggest the relationship has broken.
+4. **Backtest** (`src/backtest.py`): vectorized engine with a fixed cost per trade in
+   basis points plus a slippage term that scales with trade size.
+5. **Validation** (`src/metrics.py`, `src/pipeline.py`): rolling walk-forward windows.
+   Pairs are selected on each training window only and traded on the following test
+   window, so results are out of sample and avoid look-ahead bias in pair selection.
+   Reports Sharpe ratio, annualized return, max drawdown, turnover, win rate and
+   number of trades.
 
 ## Project structure
 
 ```
-pairs_trading/
 ├── src/
-│   ├── data.py            # price data ingestion (yfinance)
+│   ├── data.py            # price data download and caching (yfinance)
 │   ├── cointegration.py   # Engle-Granger + Johansen pair screening
 │   ├── signals.py         # z-score mean-reversion signal
-│   ├── backtest.py        # vectorized backtest engine (costs, slippage, sizing)
-│   ├── metrics.py         # Sharpe, max drawdown, turnover, walk-forward split
-│   └── pipeline.py        # orchestrates the full run end-to-end
+│   ├── backtest.py        # vectorized backtest engine (costs, slippage)
+│   ├── metrics.py         # performance metrics, walk-forward splits
+│   └── pipeline.py        # runs the full pipeline end to end
 ├── dashboard/
-│   └── app.py              # Streamlit dashboard for live results
-├── notebooks/
-│   └── research_note.md    # template for your write-up (fill in after each run)
-├── data/                    # cached price data (gitignored)
-├── outputs/                 # backtest results, plots (gitignored)
+│   └── app.py             # Streamlit dashboard
 ├── requirements.txt
 └── README.md
 ```
+
+`data/` and `outputs/` are created on the first run and are gitignored.
 
 ## Quickstart
 
@@ -35,40 +46,21 @@ pairs_trading/
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 
-# Run the full pipeline on a default sector universe (US banks)
+# Run the full pipeline (defaults: --sector banks --start 2019-01-01 --end 2026-07-01)
 python -m src.pipeline --sector banks --start 2019-01-01 --end 2026-07-01
 
 # Launch the dashboard
 streamlit run dashboard/app.py
 ```
 
-## Design decisions worth knowing cold for interviews
+### Pipeline options
 
-1. **Engle-Granger vs Johansen**: Engle-Granger is used for pairwise screening
-   (fast, simple, directionally interpretable). Johansen is run as a confirmation
-   step on the shortlisted pairs since it handles the case where the EG regression
-   direction (Y on X vs X on Y) matters and can give inconsistent results.
-2. **Backtest is vectorized, not event-driven**, because at daily/hourly frequency
-   with a linear signal, vectorization is both faster and easier to audit — you can
-   trace exactly what happened at every bar. An event-driven engine only earns its
-   complexity at tick-level / intraday microstructure work (see the LOB project).
-3. **Costs are modeled explicitly**: fixed bps per trade + a slippage penalty
-   proportional to trade size relative to a rolling average volume proxy. A backtest
-   with zero transaction costs is the single most common reason a stat arb project
-   gets picked apart in interviews — don't skip this.
-4. **Walk-forward validation**: pairs are re-screened on a rolling basis rather than
-   selected once on the full sample and backtested in-sample. This avoids the
-   textbook mistake of cointegration look-ahead bias (finding pairs that were
-   cointegrated *over the whole period you're testing on*).
+| Flag | Default | Description |
+|---|---|---|
+| `--sector` | `banks` | One of `banks`, `airlines`, `energy`, `retail` |
+| `--start`, `--end` | `2019-01-01`, `2026-07-01` | Date range for price data |
+| `--train-days` | `252` | Length of each walk-forward training window (trading days) |
+| `--test-days` | `63` | Length of each walk-forward test window (trading days) |
+| `--exclude-pair A/B` | none | Remove a pair from the candidate universe (repeatable) |
 
-## Deploying (GitHub Student Pack)
-
-- **DigitalOcean**: spin up a small droplet, `pip install -r requirements.txt`,
-  run the Streamlit dashboard behind `nginx` or just `streamlit run --server.port 80`.
-  Your $200 credit covers this easily for the life of the project.
-- **Domain**: point your free Namecheap/Name.com domain at the droplet's IP via an
-  A record so the dashboard lives at a real URL you can put on your resume.
-- **GitHub Actions**: add a scheduled workflow (`.github/workflows/refresh.yml`) that
-  re-runs the pipeline nightly and commits updated results — this gives you a repo
-  with a live commit history and green CI badge, which reads well to recruiters
-  skimming GitHub profiles.
+The equity curve and a per-window log are written to `outputs/` as CSV files.

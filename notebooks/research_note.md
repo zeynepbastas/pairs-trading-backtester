@@ -1,3 +1,5 @@
+> Exploratory notes from early experiments. Numbers are from trial runs and not final results.
+
 # Research Note: Sector Pairs Trading Strategy
 
 **Date:** 2026-07-14
